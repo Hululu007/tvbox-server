@@ -1,0 +1,18 @@
+server:
+  port: 8080
+  compression:
+    enabled: true
+
+tvbox:
+  version:
+    code: 2
+    name: "0.2.0"
+    changelog: "阶段3/4：type0/1 直连播放、Spider 运行时、直播列表与播放"
+    force: false
+  config-file: ./data/config.json
+  data-dir: ./data
+
+logging:
+  level:
+    root: INFO
+    com.example.tvboxserver: DEBUG

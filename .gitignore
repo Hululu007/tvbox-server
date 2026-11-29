@@ -1,0 +1,25 @@
+# ---- 构建产物 ----
+target/
+build/
+out/
+
+# ---- 运行数据 ----
+# 推送用的 APK 只存本地：每次 17MB+，而且和源码无关
+data/*.apk
+data/*.zip
+data/*.jar
+# 服务日志
+*.log
+logs/
+
+# ---- IDE ----
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+*.swp
+
+# ---- 系统 ----
+.DS_Store
+Thumbs.db
