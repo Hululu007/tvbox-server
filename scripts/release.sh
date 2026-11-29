@@ -14,7 +14,7 @@ SERVER="${SERVER:-http://127.0.0.1:8002}"
 SECRET="${SECRET:-change-me-in-production}"
 
 echo "上传 $APK 到 $SERVER （versionCode=$CODE versionName=$NAME）"
-curl -fsS -X POST "$SERVER/api/admin/upload"   -H "X-Upload-Secret: $SECRET"   -F "file=$APK"   -F "versionCode=$CODE"   -F "versionName=$NAME"   -F "changelog=$NOTE"   -F "force=false"
+curl -fsS -X POST "$SERVER/api/admin/upload"   -H "X-Upload-Secret: $SECRET"   -F "file=@$APK"   -F "versionCode=$CODE"   -F "versionName=$NAME"   -F "changelog=$NOTE"   -F "force=false"
 echo
 curl -fsS "$SERVER/api/version"
 echo
