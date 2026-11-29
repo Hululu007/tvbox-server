@@ -1,0 +1,9 @@
+# 构建上下文里不需要的东西，别让 docker 打包发送
+target/
+.git/
+.gitignore
+.idea/
+*.iml
+*.md
+data/
+*.log
