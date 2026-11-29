@@ -5,10 +5,9 @@ WORKDIR /src
 # 国内网络下直连 Maven Central 很慢，这里换成阿里云镜像（放 /root/.m2 会被 Maven 自动读取）
 COPY docker/maven-settings.xml /root/.m2/settings.xml
 
-# 先只拷 pom 拉依赖，源码改动时可以复用这一层缓存
+# 说明：这里没用 dependency:go-offline —— 它会把所有 profile/插件的依赖全下一遍，
+# 实测在国内网络下会卡好几分钟。直接 package 只解析真正需要的依赖，配合上面的阿里云镜像够快。
 COPY pom.xml .
-RUN mvn -B -q -DskipTests dependency:go-offline
-
 COPY src ./src
 RUN mvn -B -q -DskipTests package
 
