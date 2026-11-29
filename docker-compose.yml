@@ -28,6 +28,8 @@ services:
       TVBOX_VERSION_NAME: "0.2.0"
       TVBOX_VERSION_CHANGELOG: "阶段3/4：type0/1 直连播放、Spider 运行时、直播列表与播放"
       TVBOX_VERSION_FORCE: "false"
+      # /admin 发布后台的上传密钥，生产环境务必改掉
+      TVBOX_UPLOAD_SECRET: "change-me-in-production"
     healthcheck:
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8002"]
       interval: 30s

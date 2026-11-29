@@ -15,6 +15,14 @@ tvbox:
   # 相对路径基于「进程工作目录」，容器里 WORKDIR=/app，所以 ./data 就是挂载进来的 /app/data
   config-file: ./data/config.json
   data-dir: ./data
+  # /admin 发布后台的上传密钥，生产环境务必改掉（Docker 里用 TVBOX_UPLOAD_SECRET 覆盖）
+  upload-secret: change-me-in-production
+
+spring:
+  servlet:
+    multipart:
+      max-file-size: 200MB
+      max-request-size: 200MB
 
 logging:
   level:

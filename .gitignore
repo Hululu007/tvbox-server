@@ -6,6 +6,7 @@ out/
 # ---- 运行数据 ----
 # 推送用的 APK 只存本地：每次 17MB+，而且和源码无关
 data/*.apk
+data/releases/
 data/*.zip
 data/*.jar
 # 服务日志

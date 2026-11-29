@@ -80,6 +80,44 @@ docker run -d --name tvbox-server -p 8002:8002 \
   -e TVBOX_VERSION_CODE=2 tvbox-server:0.2.0
 ```
 
+## App 发布（/admin 后台）
+
+参考 album-server 的做法：APK 存在服务器上，版本指针记录在 `data/releases/metadata.json`，
+回滚只是切换指针（软回滚，不会让已装高版本的用户降级）。
+
+### 打开后台
+
+```text
+http://192.168.1.100:8002/admin
+```
+
+第一次进去先在「上传密钥」里填 `TVBOX_UPLOAD_SECRET`（默认 `change-me-in-production`），存在浏览器 localStorage。
+然后选 APK、填 versionCode / versionName / 更新说明，点「上传并发布」——新版本立即成为当前下发给 App 的版本。
+
+### 命令行发布
+
+```bash
+./scripts/release.sh app-debug.apk 3 0.3.0 "阶段4/5：直播与后端联调"
+# 换服务器/密钥：
+SERVER=http://192.168.1.100:8002 SECRET=你的密钥 ./scripts/release.sh app-debug.apk 3 0.3.0
+```
+
+### 接口
+
+| 方法 | 路径 | 鉴权 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/api/version` | 无 | 当前版本（有发布记录取记录，否则回退 yml） |
+| GET | `/downloads/app-latest.apk` | 无 | 当前 APK，支持 Range |
+| GET | `/api/admin/releases` | X-Upload-Secret | 版本列表 |
+| POST | `/api/admin/upload` | X-Upload-Secret | multipart：file / versionCode / versionName / changelog / force |
+| POST | `/api/admin/releases/{code}/activate` | X-Upload-Secret | 软回滚 |
+| DELETE | `/api/admin/releases/{code}` | X-Upload-Secret | 删除历史版本（当前版本禁止删） |
+
+### 两条硬规矩
+
+1. **versionCode 必须递增**，且与 App 的 `build.gradle.kts` 里一致；重复的 versionCode 会被接口拒绝。
+2. **签名必须一致**：换签名会导致覆盖安装失败，历史 APK 与 keystore 要一起长期保留（`data/releases` 已 gitignore，记得单独备份）。
+
 ## 目录约定
 
 ```

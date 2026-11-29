@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TVBox 发布后台</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #0b0d10; color: #e6e9ee; font: 14px/1.6 system-ui, "PingFang SC", "Microsoft YaHei", sans-serif; }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 28px 20px 60px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: #93a0ae; margin-bottom: 24px; }
+  .card { background: #151a20; border: 1px solid #23303c; border-radius: 12px; padding: 18px 20px; margin-bottom: 18px; }
+  .card h2 { font-size: 16px; margin: 0 0 14px; color: #9fd6ff; }
+  label { display: block; margin: 10px 0 4px; color: #93a0ae; font-size: 13px; }
+  input[type=text], input[type=password], input[type=number], textarea, input[type=file] {
+    width: 100%; box-sizing: border-box; background: #0f141a; color: #e6e9ee;
+    border: 1px solid #2a3742; border-radius: 8px; padding: 9px 11px; font: inherit;
+  }
+  textarea { min-height: 68px; resize: vertical; }
+  .row { display: flex; gap: 12px; }
+  .row > * { flex: 1; }
+  button { background: #1d4ed8; color: #fff; border: 0; border-radius: 8px; padding: 10px 18px; font: inherit; cursor: pointer; }
+  button.ghost { background: #23303c; }
+  button.danger { background: #7f1d1d; }
+  .bar { height: 8px; background: #0f141a; border-radius: 4px; overflow: hidden; margin-top: 12px; display: none; }
+  .bar > div { height: 100%; width: 0; background: #4cc2ff; transition: width .15s; }
+  .muted { color: #93a0ae; font-size: 13px; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid #1f2a34; font-size: 13px; }
+  th { color: #93a0ae; font-weight: 500; }
+  tr.current td { background: #10222e; }
+  .tag { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; background: #1d4ed8; color: #fff; }
+  .tag.old { background: #23303c; color: #93a0ae; }
+  .status { margin-top: 10px; font-size: 13px; }
+  .ok { color: #4ade80; } .err { color: #ff6b6b; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>TVBox 发布后台</h1>
+  <div class="sub">上传 APK 后自动成为当前版本；回滚只是切换下发给 App 的版本指针（软回滚）。</div>
+
+  <div class="card">
+    <h2>上传密钥</h2>
+    <input id="secret" type="password" placeholder="X-Upload-Secret">
+    <div class="muted" style="margin-top:8px">存在浏览器 localStorage，只在本机生效。</div>
+  </div>
+
+  <div class="card">
+    <h2>发布新版本</h2>
+    <label>APK 文件</label>
+    <input id="file" type="file" accept=".apk">
+    <div class="row">
+      <div>
+        <label>versionCode（必须大于当前）</label>
+        <input id="versionCode" type="number" placeholder="3">
+      </div>
+      <div>
+        <label>versionName</label>
+        <input id="versionName" type="text" placeholder="0.3.0">
+      </div>
+    </div>
+    <label>更新说明</label>
+    <textarea id="changelog" placeholder="阶段 4/5：直播与后端联调"></textarea>
+    <label style="display:flex;align-items:center;gap:8px;margin-top:12px">
+      <input id="force" type="checkbox" style="width:auto"> 强制更新
+    </label>
+    <div style="margin-top:16px"><button id="uploadBtn">上传并发布</button></div>
+    <div class="bar" id="bar"><div id="barInner"></div></div>
+    <div class="status" id="uploadStatus"></div>
+  </div>
+
+  <div class="card">
+    <h2>版本列表</h2>
+    <table>
+      <thead><tr><th>版本</th><th>名称</th><th>大小</th><th>SHA-256</th><th>发布时间</th><th>操作</th></tr></thead>
+      <tbody id="list"><tr><td colspan="6" class="muted">加载中…</td></tr></tbody>
+    </table>
+    <div class="status" id="listStatus"></div>
+  </div>
+</div>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var secretInput = $('secret');
+  secretInput.value = localStorage.getItem('tvbox_upload_secret') || '';
+  secretInput.addEventListener('change', function () {
+    localStorage.setItem('tvbox_upload_secret', secretInput.value.trim());
+  });
+
+  function headers() {
+    return { 'X-Upload-Secret': (localStorage.getItem('tvbox_upload_secret') || '').trim() };
+  }
+
+  function setStatus(el, text, cls) {
+    el.textContent = text || '';
+    el.className = 'status' + (cls ? ' ' + cls : '');
+  }
+
+  function loadList() {
+    fetch('/api/admin/releases', { headers: headers() })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function (meta) { renderList(meta); setStatus($('listStatus'), ''); })
+      .catch(function (e) { setStatus($('listStatus'), '加载失败：' + e.message, 'err'); });
+  }
+
+  function renderList(meta) {
+    var tbody = $('list');
+    tbody.innerHTML = '';
+    var releases = meta.releases || [];
+    if (!releases.length) {
+      tbody.innerHTML = '<tr><td colspan="6" class="muted">还没有发布记录</td></tr>';
+      return;
+    }
+    releases.forEach(function (r) {
+      var tr = document.createElement('tr');
+      var isCurrent = r.versionCode === meta.currentVersionCode;
+      if (isCurrent) tr.className = 'current';
+
+      var td1 = document.createElement('td');
+      td1.innerHTML = '<span class="tag' + (isCurrent ? '' : ' old') + '">' + r.versionCode + '</span>';
+      var td2 = document.createElement('td'); td2.textContent = r.versionName;
+      var td3 = document.createElement('td'); td3.textContent = (r.size / 1048576).toFixed(1) + ' MB';
+      var td4 = document.createElement('td'); td4.textContent = (r.sha256 || '').slice(0, 12) + '...';
+      var td5 = document.createElement('td'); td5.textContent = r.uploadedAt;
+      var td6 = document.createElement('td');
+
+      if (!isCurrent) {
+        var btnAct = document.createElement('button');
+        btnAct.className = 'ghost';
+        btnAct.textContent = '回滚到此版本';
+        btnAct.onclick = function () { activate(r.versionCode); };
+        var btnDel = document.createElement('button');
+        btnDel.className = 'danger';
+        btnDel.textContent = '删除';
+        btnDel.style.marginLeft = '8px';
+        btnDel.onclick = function () { remove(r.versionCode); };
+        td6.appendChild(btnAct);
+        td6.appendChild(btnDel);
+      } else {
+        td6.innerHTML = '<span class="muted">当前生效</span>';
+      }
+
+      tr.appendChild(td1); tr.appendChild(td2); tr.appendChild(td3);
+      tr.appendChild(td4); tr.appendChild(td5); tr.appendChild(td6);
+      tbody.appendChild(tr);
+    });
+  }
+
+  function activate(code) {
+    if (!confirm('把当前版本切回 ' + code + '？')) return;
+    fetch('/api/admin/releases/' + code + '/activate', { method: 'POST', headers: headers() })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function () { loadList(); })
+      .catch(function (e) { setStatus($('listStatus'), '回滚失败：' + e.message, 'err'); });
+  }
+
+  function remove(code) {
+    if (!confirm('删除版本 ' + code + ' 的文件与记录？')) return;
+    fetch('/api/admin/releases/' + code, { method: 'DELETE', headers: headers() })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function () { loadList(); })
+      .catch(function (e) { setStatus($('listStatus'), '删除失败：' + e.message, 'err'); });
+  }
+
+  $('uploadBtn').addEventListener('click', function () {
+    var file = $('file').files[0];
+    var code = $('versionCode').value.trim();
+    if (!file) { setStatus($('uploadStatus'), '请选择 APK 文件', 'err'); return; }
+    if (!code) { setStatus($('uploadStatus'), '请填 versionCode', 'err'); return; }
+
+    var form = new FormData();
+    form.append('file', file);
+    form.append('versionCode', code);
+    form.append('versionName', $('versionName').value.trim());
+    form.append('changelog', $('changelog').value.trim());
+    form.append('force', $('force').checked ? 'true' : 'false');
+
+    var xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/admin/upload');
+    var h = headers();
+    Object.keys(h).forEach(function (k) { xhr.setRequestHeader(k, h[k]); });
+    $('bar').style.display = 'block';
+    $('barInner').style.width = '0%';
+    setStatus($('uploadStatus'), '上传中...');
+
+    xhr.upload.onprogress = function (ev) {
+      if (!ev.lengthComputable) return;
+      var pct = Math.round(ev.loaded / ev.total * 100);
+      $('barInner').style.width = pct + '%';
+      setStatus($('uploadStatus'), '上传中 ' + pct + '%（' + (ev.loaded / 1048576).toFixed(1) + ' MB）');
+    };
+    xhr.onload = function () {
+      $('bar').style.display = 'none';
+      if (xhr.status >= 200 && xhr.status < 300) {
+        setStatus($('uploadStatus'), '发布成功', 'ok');
+        loadList();
+      } else {
+        setStatus($('uploadStatus'), '发布失败：HTTP ' + xhr.status + ' ' + xhr.responseText, 'err');
+      }
+    };
+    xhr.onerror = function () { $('bar').style.display = 'none'; setStatus($('uploadStatus'), '网络错误', 'err'); };
+    xhr.send(form);
+  });
+
+  loadList();
+})();
+</script>
+</body>
+</html>
