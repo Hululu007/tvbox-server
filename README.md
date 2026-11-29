@@ -113,6 +113,11 @@ SERVER=http://192.168.1.100:8002 SECRET=你的密钥 ./scripts/release.sh app-de
 | POST | `/api/admin/releases/{code}/activate` | X-Upload-Secret | 软回滚 |
 | DELETE | `/api/admin/releases/{code}` | X-Upload-Secret | 删除历史版本（当前版本禁止删） |
 
+### 权限注意
+
+容器默认以 root 运行，`data/releases/` 里的 APK 与 `metadata.json` 会属于 root。
+在宿主机上备份/清理时用 `sudo`，或执行一次 `sudo chown -R $(id -u):$(id -g) data` 收权。
+
 ### 两条硬规矩
 
 1. **versionCode 必须递增**，且与 App 的 `build.gradle.kts` 里一致；重复的 versionCode 会被接口拒绝。
