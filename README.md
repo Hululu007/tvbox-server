@@ -32,11 +32,11 @@ App 端启动时请求 `/api/version`，versionCode 更大就弹更新框，下�
 
 ```bash
 mvn -DskipTests package
-java -jar target/tvbox-server-0.2.0.jar                     # 默认 8080
+java -jar target/tvbox-server-0.2.0.jar                     # 默认 8002
 java -jar target/tvbox-server-0.2.0.jar --server.port=8081  # 换端口
 ```
 
-电视/手机上访问时，把 App 设置页的「服务器地址」填成 `http://<电脑IP>:8080`。
+电视/手机上访问时，把 App 设置页的「服务器地址」填成 `http://<电脑IP>:8002`。
 
 ## Docker Compose 部署
 
@@ -51,7 +51,7 @@ docker compose down        # 停止并移除容器
 
 要点：
 
-- **端口**：`docker-compose.yml` 里写的是 `"8080:8080"`，左边是宿主机端口；想用 8081 就改成 `"8081:8080"`。
+- **端口**：`docker-compose.yml` 里写的是 `"8002:8002"`，左边是宿主机端口；想用 8081 就改成 `"8002:8002"`。
 - **数据目录**：`./data` 挂载到容器 `/app/data`，换配置 / 换 APK 只改宿主机文件，不用重建镜像。
 - **版本号优先级**：`docker-compose.yml` 的 `environment` 会**覆盖** `application.yml` 里的 `tvbox.version.*`
   （Spring Boot relaxed binding：`TVBOX_VERSION_CODE` 对应 `tvbox.version.code`），两边都改时以环境变量为准。
@@ -74,7 +74,7 @@ App 端下次启动就会看到更新提示。
 ```bash
 cd /path/to/tvbox-server
 docker build -t tvbox-server:0.2.0 .
-docker run -d --name tvbox-server -p 8080:8080 \
+docker run -d --name tvbox-server -p 8002:8002 \
   -v "$(pwd)/data:/app/data" \
   -e TVBOX_VERSION_CODE=2 tvbox-server:0.2.0
 ```

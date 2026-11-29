@@ -15,12 +15,13 @@ services:
     container_name: tvbox-server
     restart: unless-stopped
     ports:
-      # 左边是宿主机端口，想改成 8081 就写 "8081:8080"
-      - "8080:8080"
+      # 左边是宿主机端口，两边都是 8002，要换端口记得一起改
+      - "8002:8002"
     volumes:
       - ./data:/app/data
     environment:
       TZ: Asia/Shanghai
+      SERVER_PORT: "8002"
       # 下面这几项会覆盖 application.yml 里的值（Spring Boot relaxed binding）
       # 推新版本只改这里 + 覆盖 data/app-latest.apk，然后 docker compose up -d
       TVBOX_VERSION_CODE: "2"
