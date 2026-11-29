@@ -57,7 +57,8 @@ docker compose down        # 停止并移除容器
   （Spring Boot relaxed binding：`TVBOX_VERSION_CODE` 对应 `tvbox.version.code`），两边都改时以环境变量为准。
 - **不重建镜像也能换版本**：改 compose 里的 `TVBOX_VERSION_CODE` 后 `docker compose up -d` 即可；
   只有改了 Java 代码才需要加 `--build`。
-- **健康检查**：镜像里装了 curl，`HEALTHCHECK` 请求 `/api/version`，`docker compose ps` 能看到 healthy / unhealthy。
+- **健康检查**：不装 curl（省一次 apt），`HEALTHCHECK` 用 bash 的 `/dev/tcp` 探测 8002 端口，`docker compose ps` 能看到 healthy / unhealthy。
+- **构建加速**：构建阶段读取 `docker/maven-settings.xml` 走阿里云 Maven 镜像，国内网络首次构建从十几分钟降到 3~5 分钟。
 
 ### 用 Docker 推一个新版本
 

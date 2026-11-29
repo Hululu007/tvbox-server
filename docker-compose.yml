@@ -29,7 +29,7 @@ services:
       TVBOX_VERSION_CHANGELOG: "阶段3/4：type0/1 直连播放、Spider 运行时、直播列表与播放"
       TVBOX_VERSION_FORCE: "false"
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/api/version"]
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8002"]
       interval: 30s
       timeout: 5s
       retries: 3
