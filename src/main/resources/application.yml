@@ -19,6 +19,30 @@ tvbox:
   # 反代后面 fromCurrentContextPath() 只能看到容器内地址（http://tvbox-server:8002），
   # 电视端连不上，所以这里必须显式配置成公网 https 域名。
   public-base-url: ${TVBOX_PUBLIC_BASE_URL:https://tvbox.mikeyxu.top}
+  # ---- 自建点播源（聚合层）----
+  # enabled=true 时 /api/config 不再读 data/config.json，而是现生成一份指向 /api/cms/ 的配置
+  aggregator:
+    enabled: true
+    page-size: 24
+    detail-ttl-minutes: 1440
+    sources:
+      - key: ffzy
+        name: 非凡影视
+        api: https://api.ffzyapi.com/api.php/provide/vod/
+        ua: okhttp/4.12.0
+        # 源站 tid -> 我的一级分类（1/6..12 是电影及其子类，2/13..16 是剧集）
+        categories: { "1": movie, "6": movie, "7": movie, "8": movie, "9": movie, "10": movie, "11": movie, "12": movie, "2": tv, "13": tv, "14": tv, "15": tv, "16": tv, "3": variety, "4": anime }
+      - key: bdzy
+        name: 百度影视
+        api: https://api.apibdzy.com/api.php/provide/vod/
+        ua: okhttp/4.12.0
+        categories: { "1": movie, "6": movie, "7": movie, "8": movie, "9": movie, "10": movie, "11": movie, "12": movie, "2": tv, "13": tv, "14": tv, "15": tv, "16": tv, "3": variety, "4": anime }
+      - key: wujin
+        name: 无尽影视
+        api: https://api.wujinapi.me/api.php/provide/vod/
+        ua: okhttp/4.12.0
+        categories: { "1": movie, "6": movie, "7": movie, "8": movie, "9": movie, "10": movie, "11": movie, "12": movie, "2": tv, "13": tv, "14": tv, "15": tv, "16": tv, "3": variety, "4": anime }
+
   # 相对路径基于「进程工作目录」，容器里 WORKDIR=/app，所以 ./data 就是挂载进来的 /app/data
   config-file: ./data/config.json
   data-dir: ./data
@@ -27,6 +51,17 @@ tvbox:
   upload-secret: ${TVBOX_UPLOAD_SECRET:}
 
 spring:
+  # 聚合层用的 H2 文件库，跟着 data 目录一起持久化（容器里 /app/data/aggregator.mv.db）
+  datasource:
+    url: jdbc:h2:file:${tvbox.data-dir}/aggregator;DB_CLOSE_DELAY=-1
+    username: sa
+    password: ""
+    driver-class-name: org.h2.Driver
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:aggregator-schema.sql
+      continue-on-error: true
   servlet:
     multipart:
       # 与 AdminController 的 MAX_APK_BYTES 对齐（128MB），留 4MB 给其它表单字段

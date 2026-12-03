@@ -1,0 +1,159 @@
+package com.example.tvboxserver.aggregator;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+/** 聚合层的读写（H2）。字段全部用短名，避免 H2/Postgres 的保留字坑。 */
+@Repository
+public class AggregatorRepo {
+
+    private final JdbcTemplate jdbc;
+
+    public AggregatorRepo(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    public void saveCategories(List<String[]> rows) {
+        for (String[] r : rows) {
+            jdbc.update("merge INTO cat (k, name, sort) KEY (k) VALUES (?, ?, 0)", r[0], r[1]);
+        }
+    }
+
+    public void saveSourceCat(String src, String tid, String cat) {
+        jdbc.update("merge INTO src_cat (src, tid, cat) KEY (src, tid) VALUES (?, ?, ?)", src, tid, cat);
+    }
+
+    public void saveSource(AggregatorProperties.SourceDef s) {
+        jdbc.update(
+            "merge INTO src (k, name, api, ua) KEY (k) VALUES (?, ?, ?, ?)",
+            s.key(), s.name(), s.api(), s.ua() == null ? "" : s.ua()
+        );
+    }
+
+    public List<Map<String, Object>> categories() {
+        return jdbc.queryForList("select k, name from cat order by sort, k");
+    }
+
+    public List<String> sourceTids(String cat) {
+        return jdbc.queryForList("select tid from src_cat where cat = ?", String.class, cat);
+    }
+
+    public List<String> sourceKeyForTid(String tid) {
+        return jdbc.queryForList("select src from src_cat where tid = ?", String.class, tid);
+    }
+
+    public void upsertVod(
+        String sid, String vid, String name, String pic, String content, String actor,
+        String yr, String area, String remarks, String cat, String typ, long upd
+    ) {
+        jdbc.update(
+            "merge INTO vod (sid, vid, name, pic, content, actor, yr, area, remarks, cat, typ, upd, fetched) " +
+            "KEY (sid, vid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            sid, vid, trunc(name, 200), trunc(pic, 600), content, trunc(actor, 600),
+            trunc(yr, 10), trunc(area, 40), trunc(remarks, 200), cat, trunc(typ, 60),
+            upd, System.currentTimeMillis()
+        );
+    }
+
+    public void replaceEpisodes(String sid, String vid, List<Object[]> episodes) {
+        jdbc.update("delete from ep where sid = ? and vid = ?", sid, vid);
+        for (Object[] e : episodes) {
+            jdbc.update(
+                "insert into ep (sid, vid, flag, idx, name, url) values (?, ?, ?, ?, ?, ?)",
+                sid, vid, e[0], e[1], e[2], trunc(String.valueOf(e[3]), 1000)
+            );
+        }
+    }
+
+    public long countInCategory(String cat) {
+        if (cat == null || cat.isBlank()) return countAll();
+        Long n = jdbc.queryForObject("select count(*) from vod where cat = ?", Long.class, cat);
+        return n == null ? 0 : n;
+    }
+
+    public long countAll() {
+        Long n = jdbc.queryForObject("select count(*) from vod", Long.class);
+        return n == null ? 0 : n;
+    }
+
+    public List<Map<String, Object>> page(String cat, int offset, int limit, Map<String, String> filters) {
+        StringBuilder sql = new StringBuilder(
+            "select sid, vid, name, pic, remarks, yr, area, typ from vod where 1=1"
+        );
+        List<Object> args = new ArrayList<>();
+        if (cat != null && !cat.isBlank()) {
+            sql.append(" and cat = ?");
+            args.add(cat);
+        }
+        if (filters != null) {
+            if (notBlank(filters.get("area"))) {
+                sql.append(" and area = ?");
+                args.add(filters.get("area"));
+            }
+            if (notBlank(filters.get("year"))) {
+                sql.append(" and yr = ?");
+                args.add(filters.get("year"));
+            }
+        }
+        String by = filters == null ? "" : String.valueOf(filters.getOrDefault("by", ""));
+        sql.append("old".equals(by) ? " order by upd asc" : " order by upd desc");
+        sql.append(" limit ? offset ?");
+        args.add(limit);
+        args.add(offset);
+        return jdbc.queryForList(sql.toString(), args.toArray());
+    }
+
+    public Map<String, Object> vod(String sid, String vid) {
+        List<Map<String, Object>> rows = jdbc.queryForList(
+            "select sid, vid, name, pic, content, actor, yr, area, remarks, typ from vod where sid = ? and vid = ?",
+            sid, vid
+        );
+        return rows.isEmpty() ? null : rows.get(0);
+    }
+
+    public List<Map<String, Object>> episodes(String sid, String vid) {
+        return jdbc.queryForList(
+            "select flag, idx, name, url from ep where sid = ? and vid = ? order by flag, idx", sid, vid
+        );
+    }
+
+    public List<Map<String, Object>> search(String keyword, int limit) {
+        return jdbc.queryForList(
+            "select sid, vid, name, pic, remarks, yr, area, typ from vod where name like ? order by upd desc limit ?",
+            "%" + keyword + "%", limit
+        );
+    }
+
+    public List<String> distinctYears(String cat) {
+        return jdbc.queryForList(
+            "select yr from vod where cat = ? and yr is not null and yr <> '' group by yr order by yr desc limit 12",
+            String.class, cat
+        );
+    }
+
+    public List<String> distinctAreas(String cat) {
+        return jdbc.queryForList(
+            "select area from vod where cat = ? and area is not null and area <> '' group by area order by count(*) desc limit 10",
+            String.class, cat
+        );
+    }
+
+    public Map<String, Long> health() {
+        Map<String, Long> out = new LinkedHashMap<>();
+        out.put("vod", countAll());
+        return out;
+    }
+
+    private static boolean notBlank(String s) {
+        return s != null && !s.isBlank();
+    }
+
+    private static String trunc(String s, int max) {
+        if (s == null) return null;
+        return s.length() <= max ? s : s.substring(0, max);
+    }
+}

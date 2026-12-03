@@ -1,0 +1,175 @@
+package com.example.tvboxserver.aggregator;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
+
+/**
+ * 对 App 暴露的 TVBox type=1（苹果 CMS）兼容接口。
+ * 契约按 App 现有解析器来：list/class、vod_id/vod_name/vod_pic/vod_remarks/vod_year/vod_area/type_name、
+ * 详情再加 vod_content/vod_actor/vod_play_from/vod_play_url（分隔符 $$$ / # / $）。
+ */
+@RestController
+@RequestMapping("/api/cms")
+public class CmsCompatController {
+
+    private final AggregatorProperties props;
+    private final AggregatorRepo repo;
+    private final CrawlService crawl;
+
+    public CmsCompatController(AggregatorProperties props, AggregatorRepo repo, CrawlService crawl) {
+        this.props = props;
+        this.repo = repo;
+        this.crawl = crawl;
+    }
+
+    @GetMapping({"", "/"})
+    public Map<String, Object> handle(
+        @RequestParam(value = "ac", defaultValue = "list") String ac,
+        @RequestParam(value = "t", required = false) String t,
+        @RequestParam(value = "pg", defaultValue = "1") int pg,
+        @RequestParam(value = "ids", required = false) String ids,
+        @RequestParam(value = "wd", required = false) String wd,
+        @RequestParam(value = "year", required = false) String year,
+        @RequestParam(value = "area", required = false) String area,
+        @RequestParam(value = "by", required = false) String by
+    ) {
+        if (!props.enabled()) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "聚合层未启用（tvbox.aggregator.enabled）");
+        }
+        return switch (ac) {
+            case "list", "videolist" -> list(ac, t, pg, year, area, by);
+            case "detail" -> detail(ids, wd);
+            default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "不支持的 ac=" + ac);
+        };
+    }
+
+    private Map<String, Object> list(String ac, String t, int pg, String year, String area, String by) {
+        int page = Math.max(1, Math.min(pg, 200));
+        int size = props.pageSize();
+        Map<String, String> filters = new LinkedHashMap<>();
+        if (notBlank(year)) filters.put("year", year);
+        if (notBlank(area)) filters.put("area", area);
+        if (notBlank(by)) filters.put("by", by);
+
+        // 首页（不传 t）：每个分类各预热一页，然后按入库时间倒序混排
+        if (t == null || t.isBlank()) {
+            if (repo.countAll() == 0) {
+                for (Map<String, Object> c : repo.categories()) {
+                    String k = String.valueOf(c.get("K"));
+                    crawl.syncList(k, 1, filters);
+                }
+            }
+        } else if (repo.countInCategory(t) == 0) {
+            // 库里没这个分类（或这一页没数据）就先抓一页进来，抓不到就返回空列表而不是 500
+            crawl.syncList(t, page, filters);
+        }
+        List<Map<String, Object>> rows = repo.page(t, (page - 1) * size, size, filters);
+        if (rows.isEmpty() && page <= 2) {
+            crawl.syncList(t, page, filters);
+            rows = repo.page(t, (page - 1) * size, size, filters);
+        }
+
+        List<Map<String, Object>> items = new ArrayList<>(rows.size());
+        for (Map<String, Object> r : rows) items.add(toItem(r));
+
+        long total = (t == null || t.isBlank()) ? repo.countAll() : repo.countInCategory(t);
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("code", 1);
+        body.put("msg", "数据列表");
+        if ("list".equals(ac)) body.put("class", categories());
+        body.put("list", items);
+        body.put("page", page);
+        body.put("pagecount", Math.max(1, (int) Math.ceil(total / (double) size)));
+        body.put("limit", String.valueOf(size));
+        body.put("total", total);
+        return body;
+    }
+
+    private Map<String, Object> detail(String ids, String wd) {
+        List<Map<String, Object>> items = new ArrayList<>();
+        if (notBlank(ids)) {
+            for (String raw : ids.split(",")) {
+                String id = raw.trim();
+                if (id.isEmpty()) continue;
+                int colon = id.indexOf(':');
+                String sid = colon > 0 ? id.substring(0, colon) : "";
+                String vid = colon > 0 ? id.substring(colon + 1) : id;
+                Map<String, Object> row = sid.isEmpty() ? null : repo.vod(sid, vid);
+                // 列表接口不带集数：第一次点开时懒加载一次详情（vod_play_from/url）
+                boolean noEpisodes = row != null && repo.episodes(sid, vid).isEmpty();
+                if (!sid.isEmpty() && (row == null || noEpisodes) && crawl.syncDetail(sid, vid)) {
+                    row = repo.vod(sid, vid);
+                }
+                if (row != null) items.add(toItem(row));
+            }
+        } else if (notBlank(wd)) {
+            crawl.syncSearch(wd);
+            for (Map<String, Object> r : repo.search(wd, 40)) items.add(toItem(r));
+        }
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("code", 1);
+        body.put("msg", "数据列表");
+        body.put("list", items);
+        return body;
+    }
+
+    private List<Map<String, Object>> categories() {
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Map<String, Object> c : repo.categories()) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("type_id", c.get("K"));
+            item.put("type_name", c.get("NAME"));
+            out.add(item);
+        }
+        return out;
+    }
+
+    /** 库行 -> CMS 字段；详情才补 vod_content/线路/集。 */
+    private Map<String, Object> toItem(Map<String, Object> r) {
+        String sid = str(r.get("SID"));
+        String vid = str(r.get("VID"));
+        String id = sid + ":" + vid;
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("vod_id", id);
+        m.put("vod_name", str(r.get("NAME")));
+        m.put("vod_pic", str(r.get("PIC")));
+        m.put("vod_remarks", str(r.get("REMARKS")));
+        m.put("vod_year", str(r.get("YR")));
+        m.put("vod_area", str(r.get("AREA")));
+        m.put("type_name", str(r.get("TYP")));
+
+        List<Map<String, Object>> eps = repo.episodes(sid, vid);
+        if (!eps.isEmpty()) {
+            m.put("vod_content", str(r.get("CONTENT")));
+            m.put("vod_actor", str(r.get("ACTOR")));
+            Map<String, StringBuilder> play = new LinkedHashMap<>();
+            for (Map<String, Object> e : eps) {
+                String flag = str(e.get("FLAG"));
+                StringBuilder sb = play.computeIfAbsent(flag, k -> new StringBuilder());
+                if (sb.length() > 0) sb.append('#');
+                sb.append(str(e.get("NAME"))).append('$').append(str(e.get("URL")));
+            }
+            m.put("vod_play_from", String.join("$$$", play.keySet()));
+            List<String> blocks = new ArrayList<>();
+            for (StringBuilder sb : play.values()) blocks.add(sb.toString());
+            m.put("vod_play_url", String.join("$$$", blocks));
+        }
+        return m;
+    }
+
+    private static String str(Object o) {
+        return o == null ? "" : String.valueOf(o);
+    }
+
+    private static boolean notBlank(String s) {
+        return s != null && !s.isBlank();
+    }
+}

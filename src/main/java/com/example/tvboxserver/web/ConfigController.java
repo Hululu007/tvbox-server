@@ -21,12 +21,24 @@ public class ConfigController {
 
     private final Path configFile;
 
-    public ConfigController(@Value("${tvbox.config-file}") String configFile) {
+    private final com.example.tvboxserver.aggregator.ConfigService aggregator;
+
+    public ConfigController(
+        @Value("${tvbox.config-file}") String configFile,
+        com.example.tvboxserver.aggregator.ConfigService aggregator
+    ) {
         this.configFile = Path.of(configFile).toAbsolutePath().normalize();
+        this.aggregator = aggregator;
     }
 
     @GetMapping(value = "/config", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<String> config() throws IOException {
+        // 自建源开着就现生成（sites 指向 /api/cms/，filter 从库里算），否则回退到 data/config.json
+        if (aggregator.enabled()) {
+            return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(aggregator.build());
+        }
         if (!Files.isRegularFile(configFile)) {
             return ResponseEntity.status(404)
                 .contentType(MediaType.TEXT_PLAIN)

@@ -1,0 +1,123 @@
+package com.example.tvboxserver.aggregator;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import tools.jackson.databind.ObjectMapper;
+
+/**
+ * 生成下发给 App 的 TVBox 配置：只有一个 type=1 的站点，指向本服务的 /api/cms/。
+ * filter 从库里现算（有哪些年代/地区就给哪些），点「全部」发空值。
+ */
+@Service
+public class ConfigService {
+
+    private final AggregatorProperties props;
+    private final AggregatorRepo repo;
+    private final CrawlService crawl;
+    private final ObjectMapper mapper;
+    private final String publicBaseUrl;
+    private final java.nio.file.Path configFile;
+
+    public ConfigService(
+        AggregatorProperties props,
+        AggregatorRepo repo,
+        CrawlService crawl,
+        ObjectMapper mapper,
+        @Value("${tvbox.public-base-url:}") String publicBaseUrl,
+        @Value("${tvbox.config-file:}") String configFile
+    ) {
+        this.configFile = configFile == null || configFile.isBlank()
+            ? null
+            : java.nio.file.Path.of(configFile).toAbsolutePath().normalize();
+        this.props = props;
+        this.repo = repo;
+        this.crawl = crawl;
+        this.mapper = mapper;
+        this.publicBaseUrl = publicBaseUrl == null ? "" : publicBaseUrl.trim();
+    }
+
+    public boolean enabled() {
+        return props.enabled();
+    }
+
+    public String build() {
+        crawl.syncCategories();
+        Map<String, Object> site = new LinkedHashMap<>();
+        site.put("key", "mikey");
+        site.put("name", "自建源");
+        site.put("type", 1);
+        site.put("api", base() + "/api/cms/");
+        site.put("searchable", 1);
+        site.put("quickSearch", 1);
+        site.put("filter", filters());
+
+        List<Object> sites = new ArrayList<>();
+        sites.add(site);
+        sites.addAll(existingSites());
+
+        Map<String, Object> root = new LinkedHashMap<>();
+        root.put("sites", sites);
+        root.put("lives", List.of());
+        root.put("parses", List.of());
+        root.put("flags", List.of("youku", "qq", "iqiyi"));
+        return mapper.writeValueAsString(root);
+    }
+
+    /** 保留 data/config.json 里原有的站点，自建源只是多一个，不替换用户已有的配置。 */
+    @SuppressWarnings("unchecked")
+    private List<Object> existingSites() {
+        try {
+            if (configFile == null || !java.nio.file.Files.isRegularFile(configFile)) return List.of();
+            var root = mapper.readTree(java.nio.file.Files.readString(configFile));
+            var sites = root.get("sites");
+            if (sites == null || !sites.isArray()) return List.of();
+            return mapper.convertValue(sites, List.class);
+        } catch (Exception e) {
+            return List.of();
+        }
+    }
+
+    private String base() {
+        String b = publicBaseUrl.isBlank() ? "" : publicBaseUrl;
+        while (b.endsWith("/")) b = b.substring(0, b.length() - 1);
+        return b;
+    }
+
+    private Map<String, Object> filters() {
+        Map<String, Object> out = new LinkedHashMap<>();
+        for (Map<String, Object> c : repo.categories()) {
+            String key = String.valueOf(c.get("K"));
+            List<Map<String, Object>> groups = new ArrayList<>();
+            List<String> areas = repo.distinctAreas(key);
+            if (!areas.isEmpty()) groups.add(group("area", "地区", areas));
+            List<String> years = repo.distinctYears(key);
+            if (!years.isEmpty()) groups.add(group("year", "年代", years));
+            groups.add(group("by", "排序", List.of("time", "old")));
+            if (!groups.isEmpty()) out.put(key, groups);
+        }
+        return out;
+    }
+
+    private Map<String, Object> group(String key, String name, List<String> values) {
+        List<Map<String, Object>> vs = new ArrayList<>();
+        Map<String, Object> all = new LinkedHashMap<>();
+        all.put("v", "");
+        all.put("n", "全部");
+        vs.add(all);
+        for (String v : values) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("v", v);
+            item.put("n", "by".equals(key) ? ("time".equals(v) ? "最新" : "最早") : v);
+            vs.add(item);
+        }
+        Map<String, Object> g = new LinkedHashMap<>();
+        g.put("key", key);
+        g.put("name", name);
+        g.put("value", vs);
+        return g;
+    }
+}
