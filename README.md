@@ -12,20 +12,15 @@ TVBox TV 自用后端：**版本推送 / 配置下发 / APK 托管**，三个端
 
 ## 推新版本
 
-1. 改 `src/main/resources/application.yml`：
+**版本信息一律走接口发布，不写配置文件、不改环境变量：**
 
-```yaml
-tvbox:
-  version:
-    code: 3          # 必须大于 App 当前的 versionCode
-    name: "0.3.0"
-    changelog: "本次更新内容"
-    force: false
-```
+1. 浏览器打开 `/admin`（公网是 https://tvbox.mikeyxu.top/admin）→ 先输入上传密钥进入发布页
+2. 选 APK、填 versionCode（必须大于当前）/ versionName / 更新说明 → 上传并发布
+3. 新版本立即成为 `/api/version` 下发的当前版本
 
-2. 把新 APK 覆盖到 `data/app-latest.apk`
-3. 重启服务
+命令行等价操作：`./scripts/release.sh app-debug.apk 5 0.5.0 "更新说明"`
 
+`application.yml` 里的 `tvbox.version.*` **只在还没发布过任何版本时**当引导默认值（让 App 第一次也能拿到合法 JSON）。
 App 端启动时请求 `/api/version`，versionCode 更大就弹更新框，下载后通过 FileProvider 交给系统安装器。
 
 ## 本地运行
@@ -110,22 +105,21 @@ docker compose down        # 停止并移除容器
   反代若从宿主机网卡访问，在 `.env` 里设 `TVBOX_BIND_ADDR=0.0.0.0`；想换宿主端口改冒号右边那一段。
 - **密钥**：`.env` 的 `TVBOX_UPLOAD_SECRET` 是必填项，compose 用 `${VAR:?}` 拒绝空值启动；服务端没配密钥时 `/api/admin/**` 一律 403。
 - **数据目录**：`./data` 挂载到容器 `/app/data`，换配置 / 换 APK 只改宿主机文件，不用重建镜像。
-- **版本号优先级**：`docker-compose.yml` 的 `environment` 会**覆盖** `application.yml` 里的 `tvbox.version.*`
-  （Spring Boot relaxed binding：`TVBOX_VERSION_CODE` 对应 `tvbox.version.code`），两边都改时以环境变量为准。
-- **不重建镜像也能换版本**：改 compose 里的 `TVBOX_VERSION_CODE` 后 `docker compose up -d` 即可；
-  只有改了 Java 代码才需要加 `--build`。
+- **版本从接口来**：compose 里已不再有 `TVBOX_VERSION_*` 环境变量，发布版本只走 `/admin` 或 `scripts/release.sh`；
+  `application.yml` 的 `tvbox.version.*` 只是「一个版本都没发布过」时的引导默认值。
+- **推新版本不用重建镜像**：改 Java 代码才需要 `--build`；发版本是上传 APK + 切换指针，秒级生效。
 - **健康检查**：不装 curl（省一次 apt），`HEALTHCHECK` 用 bash 的 `/dev/tcp` 探测 8002 端口，`docker compose ps` 能看到 healthy / unhealthy。
 - **构建加速**：构建阶段读取 `docker/maven-settings.xml` 走阿里云 Maven 镜像，国内网络首次构建从十几分钟降到 3~5 分钟。
 
 ### 用 Docker 推一个新版本
 
+不需要动 compose，也不需要重启容器：
+
 ```bash
-cp /path/to/new-app.apk data/app-latest.apk   # 1. 换包
-vi docker-compose.yml                         # 2. 把 TVBOX_VERSION_CODE 改成更大的数
-docker compose up -d                          # 3. 生效（几秒）
+./scripts/release.sh app-debug.apk 5 0.5.0 "更新说明"     # 会自动读 .env 里的密钥与地址
 ```
 
-App 端下次启动就会看到更新提示。
+或者在浏览器里打开 `/admin` → 输入密钥 → 上传发布。App 端下次启动就会看到更新提示。
 
 ### 不用 compose 直接跑
 

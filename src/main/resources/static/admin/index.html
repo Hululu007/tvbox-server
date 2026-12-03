@@ -34,17 +34,35 @@
   .tag.old { background: #23303c; color: #93a0ae; }
   .status { margin-top: 10px; font-size: 13px; }
   .ok { color: #4ade80; } .err { color: #ff6b6b; }
+  .hidden { display: none; }
+  .head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .gate { max-width: 420px; margin: 12vh auto 0; }
+  .gate h1 { text-align: center; }
+  .gate .sub { text-align: center; }
 </style>
 </head>
 <body>
-<div class="wrap">
-  <h1>TVBox 发布后台</h1>
-  <div class="sub">上传 APK 后自动成为当前版本；回滚只是切换下发给 App 的版本指针（软回滚）。</div>
 
+<!-- ① 密钥闸门：校验通过才进发布页（和家庭相册一致） -->
+<div class="wrap gate" id="gate">
+  <h1>TVBox 发布后台</h1>
+  <div class="sub">先输入上传密钥</div>
   <div class="card">
-    <h2>上传密钥</h2>
-    <input id="secret" type="password" placeholder="X-Upload-Secret">
-    <div class="muted" style="margin-top:8px">存在浏览器 localStorage，只在本机生效。</div>
+    <label>上传密钥（X-Upload-Secret）</label>
+    <input id="gateSecret" type="password" autocomplete="current-password" placeholder="在服务器 .env 的 TVBOX_UPLOAD_SECRET">
+    <div style="margin-top:16px"><button id="gateBtn" style="width:100%">进入发布页</button></div>
+    <div class="status" id="gateStatus"></div>
+  </div>
+</div>
+
+<!-- ② 发布页：只在密钥校验通过后显示 -->
+<div class="wrap hidden" id="admin">
+  <div class="head">
+    <div>
+      <h1>TVBox 发布后台</h1>
+      <div class="sub">上传 APK 后自动成为当前版本；回滚只是切换下发给 App 的版本指针（软回滚）。</div>
+    </div>
+    <button class="ghost" id="logoutBtn">退出</button>
   </div>
 
   <div class="card">
@@ -54,15 +72,15 @@
     <div class="row">
       <div>
         <label>versionCode（必须大于当前）</label>
-        <input id="versionCode" type="number" placeholder="3">
+        <input id="versionCode" type="number" placeholder="5">
       </div>
       <div>
         <label>versionName</label>
-        <input id="versionName" type="text" placeholder="0.3.0">
+        <input id="versionName" type="text" placeholder="0.5.0">
       </div>
     </div>
     <label>更新说明</label>
-    <textarea id="changelog" placeholder="阶段 4/5：直播与后端联调"></textarea>
+    <textarea id="changelog" placeholder="本次更新内容"></textarea>
     <label style="display:flex;align-items:center;gap:8px;margin-top:12px">
       <input id="force" type="checkbox" style="width:auto"> 强制更新
     </label>
@@ -84,24 +102,63 @@
 <script>
 (function () {
   var $ = function (id) { return document.getElementById(id); };
-  var secretInput = $('secret');
-  secretInput.value = localStorage.getItem('tvbox_upload_secret') || '';
-  secretInput.addEventListener('change', function () {
-    localStorage.setItem('tvbox_upload_secret', secretInput.value.trim());
-  });
+  var KEY = 'tvbox_upload_secret';   // sessionStorage：关掉标签页即退出
 
-  function headers() {
-    return { 'X-Upload-Secret': (localStorage.getItem('tvbox_upload_secret') || '').trim() };
-  }
+  function secret() { return (sessionStorage.getItem(KEY) || '').trim(); }
+  function headers() { return { 'X-Upload-Secret': secret() }; }
 
   function setStatus(el, text, cls) {
     el.textContent = text || '';
     el.className = 'status' + (cls ? ' ' + cls : '');
   }
 
+  function showGate(message, cls) {
+    $('admin').classList.add('hidden');
+    $('gate').classList.remove('hidden');
+    setStatus($('gateStatus'), message || '', cls || '');
+    $('gateSecret').focus();
+  }
+
+  function showAdmin() {
+    $('gate').classList.add('hidden');
+    $('admin').classList.remove('hidden');
+    loadList();
+  }
+
+  /** 用一次带密钥的读请求验证密钥（401=错，403=服务端没配密钥，200=通过）。 */
+  function verify(silent) {
+    setStatus($('gateStatus'), silent ? '' : '校验中…');
+    return fetch('/api/admin/releases', { headers: headers() }).then(function (r) {
+      if (r.ok) return r.json().then(function (meta) { showAdmin(); renderList(meta); });
+      if (r.status === 401) throw new Error('密钥不正确');
+      if (r.status === 403) throw new Error('服务端未配置上传密钥（tvbox.upload-secret），先在服务器 .env 里设置 TVBOX_UPLOAD_SECRET');
+      throw new Error('HTTP ' + r.status);
+    }).catch(function (e) {
+      sessionStorage.removeItem(KEY);
+      showGate(e.message, 'err');
+    });
+  }
+
+  $('gateBtn').addEventListener('click', function () {
+    var value = $('gateSecret').value.trim();
+    if (!value) { setStatus($('gateStatus'), '请输入密钥', 'err'); return; }
+    sessionStorage.setItem(KEY, value);
+    verify(false);
+  });
+  $('gateSecret').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') $('gateBtn').click();
+  });
+
+  $('logoutBtn').addEventListener('click', function () {
+    sessionStorage.removeItem(KEY);
+    $('gateSecret').value = '';
+    showGate('已退出', 'muted');
+  });
+
   function loadList() {
     fetch('/api/admin/releases', { headers: headers() })
-      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function (r) { if (r.status === 401) { sessionStorage.removeItem(KEY); showGate('登录已失效，请重新输入密钥', 'err'); throw new Error('401'); }
+        if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
       .then(function (meta) { renderList(meta); setStatus($('listStatus'), ''); })
       .catch(function (e) { setStatus($('listStatus'), '加载失败：' + e.message, 'err'); });
   }
@@ -109,11 +166,15 @@
   function renderList(meta) {
     var tbody = $('list');
     tbody.innerHTML = '';
-    var releases = meta.releases || [];
+    var releases = (meta && meta.releases) || [];
     if (!releases.length) {
-      tbody.innerHTML = '<tr><td colspan="6" class="muted">还没有发布记录</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="6" class="muted">还没有发布记录（App 会回退到后端内置的引导版本）</td></tr>';
       return;
     }
+    // 默认填下一个版本号，省得手写错
+    var maxCode = releases.reduce(function (m, r) { return Math.max(m, r.versionCode); }, 0);
+    if (!$('versionCode').value) $('versionCode').placeholder = String(maxCode + 1);
+
     releases.forEach(function (r) {
       var tr = document.createElement('tr');
       var isCurrent = r.versionCode === meta.currentVersionCode;
@@ -196,7 +257,14 @@
       $('bar').style.display = 'none';
       if (xhr.status >= 200 && xhr.status < 300) {
         setStatus($('uploadStatus'), '发布成功', 'ok');
+        $('versionCode').value = '';
+        $('versionName').value = '';
+        $('changelog').value = '';
+        $('file').value = '';
         loadList();
+      } else if (xhr.status === 401 || xhr.status === 403) {
+        sessionStorage.removeItem(KEY);
+        showGate('密钥失效，请重新输入', 'err');
       } else {
         setStatus($('uploadStatus'), '发布失败：HTTP ' + xhr.status + ' ' + xhr.responseText, 'err');
       }
@@ -205,7 +273,12 @@
     xhr.send(form);
   });
 
-  loadList();
+  // 刷新页面时：本标签页session 里还有密钥就自动验一次，否则显示闸门
+  if (secret()) {
+    verify(true);
+  } else {
+    showGate();
+  }
 })();
 </script>
 </body>
