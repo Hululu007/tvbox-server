@@ -2,6 +2,9 @@ server:
   port: 8002
   compression:
     enabled: true
+  # 部署在 Caddy/Nginx/Traefik 反代后面：让 Spring 认 X-Forwarded-Proto / Host / For，
+  # 否则从请求里推导出来的地址永远是 http + 容器内主机名。
+  forward-headers-strategy: framework
 
 tvbox:
   # 版本信息：改 code/name 就能给旧版 App 推更新。
@@ -12,17 +15,23 @@ tvbox:
     name: "0.2.0"
     changelog: "阶段3/4：type0/1 直连播放、Spider 运行时、直播列表与播放"
     force: false
+  # 客户端真正能访问到的对外地址（不带结尾斜杠），/api/version 的 apkUrl 用它拼。
+  # 反代后面 fromCurrentContextPath() 只能看到容器内地址（http://tvbox-server:8002），
+  # 电视端连不上，所以这里必须显式配置成公网 https 域名。
+  public-base-url: ${TVBOX_PUBLIC_BASE_URL:https://tvbox.mikeyxu.top}
   # 相对路径基于「进程工作目录」，容器里 WORKDIR=/app，所以 ./data 就是挂载进来的 /app/data
   config-file: ./data/config.json
   data-dir: ./data
-  # /admin 发布后台的上传密钥，生产环境务必改掉（Docker 里用 TVBOX_UPLOAD_SECRET 覆盖）
-  upload-secret: change-me-in-production
+  # /admin 发布后台的上传密钥。留空 = 管理接口整体禁用（fail-closed），
+  # 这是刻意的：公网部署下宁可后台不可用，也不能用默认口令敞开。
+  upload-secret: ${TVBOX_UPLOAD_SECRET:}
 
 spring:
   servlet:
     multipart:
-      max-file-size: 200MB
-      max-request-size: 200MB
+      # 与 AdminController 的 MAX_APK_BYTES 对齐（128MB），留 4MB 给其它表单字段
+      max-file-size: 128MB
+      max-request-size: 132MB
 
 logging:
   level:

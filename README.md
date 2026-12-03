@@ -6,7 +6,7 @@ TVBox TV 自用后端：**版本推送 / 配置下发 / APK 托管**，三个端
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/version` | 返回 versionCode / versionName / apkUrl / changelog / forceUpdate，apkUrl 是绝对地址 |
+| GET | `/api/version` | 返回 versionCode / versionName / apkUrl / changelog / forceUpdate / **sha256** / **size**；apkUrl 由 `tvbox.public-base-url` 拼成绝对地址，客户端可用 sha256 校验安装包 |
 | GET | `/api/config` | 原样下发 `data/config.json`（一份 TVBox 配置 JSON） |
 | GET | `/downloads/app-latest.apk` | 托管 `data/app-latest.apk` |
 
@@ -36,9 +36,64 @@ java -jar target/tvbox-server-0.2.0.jar                     # 默认 8002
 java -jar target/tvbox-server-0.2.0.jar --server.port=8081  # 换端口
 ```
 
-电视/手机上访问时，把 App 设置页的「服务器地址」填成 `http://<电脑IP>:8002`。
+电视/手机上访问时，把 App 设置页的「服务器地址」填成：
+
+- 同一局域网：`http://<电脑IP>:8002`
+- 已上公网：`https://tvbox.mikeyxu.top`（见下一节）
+
+## 公网 HTTPS 部署（edge 反代）
+
+线上形态：`https://tvbox.mikeyxu.top` → edge 反代终结 TLS → 容器 `tvbox-server:8002`。
+反代后面有三件事必须做对，否则 App 端"能检查到更新但下载必失败"：
+
+1. **下载地址要显式配置**。反代后面 `ServletUriComponentsBuilder.fromCurrentContextPath()` 只能看到
+   容器内地址（`http://tvbox-server:8002` 或 `http://127.0.0.1:8002`），电视端根本连不上。
+   所以 `/api/version` 的 `apkUrl` 用 `tvbox.public-base-url` / `TVBOX_PUBLIC_BASE_URL` 拼：
+
+   ```yaml
+   tvbox:
+     public-base-url: ${TVBOX_PUBLIC_BASE_URL:https://tvbox.mikeyxu.top}   # 不带结尾斜杠
+   ```
+
+2. **反代要透传 `X-Forwarded-*`**，服务端已开 `server.forward-headers-strategy: framework`
+   （否则日志/重定向里看到的仍是 http + 内网主机名）。Nginx 片段：
+
+   ```nginx
+   server {
+       listen 443 ssl http2;
+       server_name tvbox.mikeyxu.top;
+
+       # APK 上传走 /api/admin/upload，默认 1M 会被 413 挡住，必须放大
+       client_max_body_size 132m;
+       proxy_read_timeout 300s;
+       proxy_send_timeout 300s;
+
+       location / {
+           proxy_pass http://127.0.0.1:8002;
+           proxy_set_header Host              $host;
+           proxy_set_header X-Real-IP         $remote_addr;
+           proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+           proxy_set_header X-Forwarded-Proto $scheme;
+           proxy_set_header X-Forwarded-Host  $host;
+           proxy_buffering off;          # APK 下载/上传都是大文件，关掉缓冲更稳
+       }
+   }
+   ```
+
+   Caddy 对应一句：`reverse_proxy 127.0.0.1:8002`（`X-Forwarded-*` 由 Caddy 自动加）。
+
+3. **8002 不要直接暴露公网**。`docker-compose.yml` 里默认 `${TVBOX_BIND_ADDR:-127.0.0.1}:8002:8002`，
+   即只绑回环，公网流量只能走反代的 https；反代若从宿主机网卡访问，把它改成 `0.0.0.0`。
+
+> 相关：`/admin` 上传密钥是**必填项**（compose 用 `${VAR:?}` 拒绝空值启动），
+> 服务端也做了 fail-closed：没配密钥时管理接口直接 403，不存在"默认口令"。
 
 ## Docker Compose 部署
+
+```bash
+cp .env.example .env && vi .env    # 必填 TVBOX_UPLOAD_SECRET（openssl rand -hex 16）
+./scripts/deploy.sh                # 等价于 docker compose up -d --build + 就绪检查
+```
 
 ```bash
 # 首次：构建镜像并后台启动（第一次会下 Maven 依赖，约 3~5 分钟）
@@ -51,7 +106,9 @@ docker compose down        # 停止并移除容器
 
 要点：
 
-- **端口**：`docker-compose.yml` 里写的是 `"8002:8002"`，左边是宿主机端口；想用 8081 就改成 `"8002:8002"`。
+- **端口**：`docker-compose.yml` 里写的是 `${TVBOX_BIND_ADDR:-127.0.0.1}:8002:8002`，默认只绑回环（公网走反代）。
+  反代若从宿主机网卡访问，在 `.env` 里设 `TVBOX_BIND_ADDR=0.0.0.0`；想换宿主端口改冒号右边那一段。
+- **密钥**：`.env` 的 `TVBOX_UPLOAD_SECRET` 是必填项，compose 用 `${VAR:?}` 拒绝空值启动；服务端没配密钥时 `/api/admin/**` 一律 403。
 - **数据目录**：`./data` 挂载到容器 `/app/data`，换配置 / 换 APK 只改宿主机文件，不用重建镜像。
 - **版本号优先级**：`docker-compose.yml` 的 `environment` 会**覆盖** `application.yml` 里的 `tvbox.version.*`
   （Spring Boot relaxed binding：`TVBOX_VERSION_CODE` 对应 `tvbox.version.code`），两边都改时以环境变量为准。
@@ -91,7 +148,7 @@ docker run -d --name tvbox-server -p 8002:8002 \
 http://192.168.1.100:8002/admin
 ```
 
-第一次进去先在「上传密钥」里填 `TVBOX_UPLOAD_SECRET`（默认 `change-me-in-production`），存在浏览器 localStorage。
+第一次进去先在「上传密钥」里填 `.env` 里的 `TVBOX_UPLOAD_SECRET`（已无内置默认口令；没配置时接口返回 403），存在浏览器 localStorage。
 然后选 APK、填 versionCode / versionName / 更新说明，点「上传并发布」——新版本立即成为当前下发给 App 的版本。
 
 ### 命令行发布
@@ -99,7 +156,8 @@ http://192.168.1.100:8002/admin
 ```bash
 ./scripts/release.sh app-debug.apk 3 0.3.0 "阶段4/5：直播与后端联调"
 # 换服务器/密钥：
-SERVER=http://192.168.1.100:8002 SECRET=你的密钥 ./scripts/release.sh app-debug.apk 3 0.3.0
+SERVER=https://tvbox.mikeyxu.top SECRET=你的密钥 ./scripts/release.sh app-debug.apk 3 0.3.0
+# 不传环境变量时，脚本会自动读仓库根目录的 .env（TVBOX_PUBLIC_BASE_URL / TVBOX_UPLOAD_SECRET）
 ```
 
 ### 接口

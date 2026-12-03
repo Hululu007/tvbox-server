@@ -1,11 +1,15 @@
 # 用法：
-#   docker compose up -d --build      # 首次构建并启动
-#   docker compose logs -f            # 看日志
-#   docker compose down               # 停止
+#   cp .env.example .env && vi .env      # 先设置 TVBOX_UPLOAD_SECRET（必填）
+#   docker compose up -d --build         # 首次构建并启动
+#   docker compose logs -f               # 看日志
+#   docker compose down                  # 停止
+#
+# 部署形态：公网 https://tvbox.mikeyxu.top 由 edge 反代终结 TLS，
+# 容器只在内网/回环暴露 8002，客户端拿到的下载地址来自 TVBOX_PUBLIC_BASE_URL。
 #
 # data/ 目录挂载进容器，里面放：
 #   data/config.json       下发的 TVBox 配置
-#   data/app-latest.apk    待推送的安装包
+#   data/releases/         /admin 发布的历史 APK + metadata.json
 services:
   tvbox-server:
     build:
@@ -15,21 +19,24 @@ services:
     container_name: tvbox-server
     restart: unless-stopped
     ports:
-      # 左边是宿主机端口，两边都是 8002，要换端口记得一起改
-      - "8002:8002"
+      # 默认只绑回环：公网流量一律走 edge 反代的 https，避免有人绕过 TLS 直接打 8002。
+      # 如果反代是用宿主机网卡 IP 连过来（而不是 docker 网络/回环），把 TVBOX_BIND_ADDR 设成 0.0.0.0。
+      - "${TVBOX_BIND_ADDR:-127.0.0.1}:8002:8002"
     volumes:
       - ./data:/app/data
     environment:
       TZ: Asia/Shanghai
       SERVER_PORT: "8002"
+      # 客户端能访问到的对外地址（不带结尾斜杠），决定 /api/version 里 apkUrl 的域名与协议
+      TVBOX_PUBLIC_BASE_URL: "${TVBOX_PUBLIC_BASE_URL:-https://tvbox.mikeyxu.top}"
+      # /admin 上传密钥：必填。没设置就拒绝启动，绝不用默认口令暴露在公网
+      TVBOX_UPLOAD_SECRET: "${TVBOX_UPLOAD_SECRET:?请先创建 .env 并设置 TVBOX_UPLOAD_SECRET（见 .env.example）}"
       # 下面这几项会覆盖 application.yml 里的值（Spring Boot relaxed binding）
       # 推新版本只改这里 + 覆盖 data/app-latest.apk，然后 docker compose up -d
       TVBOX_VERSION_CODE: "2"
       TVBOX_VERSION_NAME: "0.2.0"
       TVBOX_VERSION_CHANGELOG: "阶段3/4：type0/1 直连播放、Spider 运行时、直播列表与播放"
       TVBOX_VERSION_FORCE: "false"
-      # /admin 发布后台的上传密钥，生产环境务必改掉
-      TVBOX_UPLOAD_SECRET: "change-me-in-production"
     healthcheck:
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8002"]
       interval: 30s
