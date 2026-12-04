@@ -51,6 +51,16 @@ public class CmsCompatController {
         };
     }
 
+    /** 源健康度（M2）：给运维/排查用。 */
+    @GetMapping("/health")
+    public Map<String, Object> health() {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("enabled", props.enabled());
+        body.put("vod", repo.countAll());
+        body.put("sources", repo.sourceHealth());
+        return body;
+    }
+
     private Map<String, Object> list(String ac, String t, int pg, String year, String area, String by) {
         int page = Math.max(1, Math.min(pg, 200));
         int size = props.pageSize();

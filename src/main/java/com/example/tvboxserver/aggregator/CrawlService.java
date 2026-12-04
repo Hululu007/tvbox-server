@@ -58,7 +58,9 @@ public class CrawlService {
                     repo.saveSourceCat(s.key(), tid, cat);
                 }
                 repo.saveCategories(cats);
+                repo.markOk(s.key());
             } catch (Exception e) {
+                repo.markErr(s.key(), e.getMessage());
                 log.warn("同步分类失败 {}: {}", s.key(), e.getMessage());
             }
         }
@@ -79,7 +81,9 @@ public class CrawlService {
                     }
                     JsonNode root = client.getJson(url, s.ua());
                     saveList(s, root, cat);
+                    repo.markOk(s.key());
                 } catch (Exception ex) {
+                    repo.markErr(s.key(), ex.getMessage());
                     log.warn("抓列表失败 {}/{}: {}", s.key(), cat, ex.getMessage());
                 }
             }
@@ -94,8 +98,10 @@ public class CrawlService {
             JsonNode list = root.get("list");
             if (list == null || !list.isArray() || list.isEmpty()) return false;
             saveDetail(s, list.get(0));
+            repo.markOk(s.key());
             return true;
         } catch (Exception e) {
+            repo.markErr(sid, e.getMessage());
             log.warn("抓详情失败 {}/{}: {}", sid, vid, e.getMessage());
             return false;
         }

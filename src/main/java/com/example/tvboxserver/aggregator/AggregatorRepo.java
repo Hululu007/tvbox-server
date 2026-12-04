@@ -142,6 +142,22 @@ public class AggregatorRepo {
         );
     }
 
+    public void markOk(String key) {
+        jdbc.update("update src set ok_cnt = coalesce(ok_cnt,0) + 1, last_ok = ? where k = ?",
+            System.currentTimeMillis(), key);
+    }
+
+    public void markErr(String key, String err) {
+        jdbc.update("update src set err_cnt = coalesce(err_cnt,0) + 1, last_err = ? where k = ?",
+            trunc(err == null ? "" : err, 300), key);
+    }
+
+    public List<Map<String, Object>> sourceHealth() {
+        return jdbc.queryForList(
+            "select k, name, coalesce(ok_cnt,0) ok_cnt, coalesce(err_cnt,0) err_cnt, last_ok, last_err from src order by k"
+        );
+    }
+
     public Map<String, Long> health() {
         Map<String, Long> out = new LinkedHashMap<>();
         out.put("vod", countAll());

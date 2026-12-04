@@ -25,6 +25,8 @@ tvbox:
     enabled: true
     page-size: 24
     detail-ttl-minutes: 1440
+    crawl-interval-ms: 1800000       # 每 30 分钟增量预热一次
+    crawl-initial-delay-ms: 120000
     sources:
       - key: ffzy
         name: 非凡影视
