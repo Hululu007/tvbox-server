@@ -110,7 +110,8 @@ public class CmsCompatController {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("code", 1);
         body.put("msg", "数据列表");
-        if ("list".equals(ac)) body.put("class", categories());
+        // class 两个入口都要给：App 走的是 ac=videolist 取首页，少给就没有分类 chip
+        body.put("class", categories());
         body.put("list", items);
         body.put("page", page);
         body.put("pagecount", Math.max(1, (int) Math.ceil(total / (double) size)));
