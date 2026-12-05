@@ -59,20 +59,47 @@ public class ConfigService {
         sites.add(site);
         sites.addAll(existingSites());
 
+        // 关键：type=3 的站点要有顶层 spider（jar 地址;md5;hash）才能加载运行时，
+        // 这些字段必须从原配置原样带出去，否则 App 会报「配置里没有 spider 字段」。
+        var origin = readConfig();
         Map<String, Object> root = new LinkedHashMap<>();
         root.put("sites", sites);
-        root.put("lives", List.of());
-        root.put("parses", List.of());
-        root.put("flags", List.of("youku", "qq", "iqiyi"));
+        copy(origin, root, "spider", "");
+        copy(origin, root, "wallpaper", "");
+        copy(origin, root, "logo", "");
+        copy(origin, root, "lives", List.of());
+        copy(origin, root, "parses", List.of());
+        copy(origin, root, "flags", List.of("youku", "qq", "iqiyi"));
+        copy(origin, root, "headers", List.of());
         return mapper.writeValueAsString(root);
+    }
+
+    /** 读 data/config.json（不存在就返回 null）。 */
+    private tools.jackson.databind.JsonNode readConfig() {
+        try {
+            if (configFile == null || !java.nio.file.Files.isRegularFile(configFile)) return null;
+            return mapper.readTree(java.nio.file.Files.readString(configFile));
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** 把原配置里的某个字段原样带出去；没有就用兜底值。 */
+    @SuppressWarnings("unchecked")
+    private void copy(tools.jackson.databind.JsonNode origin, Map<String, Object> target, String field, Object fallback) {
+        if (origin != null && origin.has(field) && !origin.get(field).isNull()) {
+            target.put(field, mapper.convertValue(origin.get(field), Object.class));
+        } else {
+            target.put(field, fallback);
+        }
     }
 
     /** 保留 data/config.json 里原有的站点，自建源只是多一个，不替换用户已有的配置。 */
     @SuppressWarnings("unchecked")
     private List<Object> existingSites() {
         try {
-            if (configFile == null || !java.nio.file.Files.isRegularFile(configFile)) return List.of();
-            var root = mapper.readTree(java.nio.file.Files.readString(configFile));
+            var root = readConfig();
+            if (root == null) return List.of();
             var sites = root.get("sites");
             if (sites == null || !sites.isArray()) return List.of();
             List<Object> kept = new ArrayList<>();
