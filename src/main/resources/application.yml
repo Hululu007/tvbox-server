@@ -32,18 +32,18 @@ tvbox:
         name: 非凡影视
         api: https://api.ffzyapi.com/api.php/provide/vod/
         ua: okhttp/4.12.0
-        # 源站 tid -> 我的一级分类（1/6..12 是电影及其子类，2/13..16 是剧集）
-        categories: { "1": movie, "6": movie, "7": movie, "8": movie, "9": movie, "10": movie, "11": movie, "12": movie, "2": tv, "13": tv, "14": tv, "15": tv, "16": tv, "3": variety, "4": anime }
+        # 源站 tid -> 我的一级分类（子类都归到父类：电影/剧集/综艺/动漫/纪录片/短剧）
+        categories: { "1": movie, "6": movie, "7": movie, "8": movie, "9": movie, "10": movie, "11": movie, "12": movie, "34": movie, "2": tv, "13": tv, "14": tv, "15": tv, "16": tv, "21": tv, "22": tv, "23": tv, "24": tv, "3": variety, "25": variety, "26": variety, "27": variety, "28": variety, "4": anime, "29": anime, "30": anime, "31": anime, "32": anime, "33": anime, "20": doc, "36": short }
       - key: bdzy
         name: 百度影视
         api: https://api.apibdzy.com/api.php/provide/vod/
         ua: okhttp/4.12.0
-        categories: { "1": movie, "6": movie, "7": movie, "8": movie, "9": movie, "10": movie, "11": movie, "12": movie, "2": tv, "13": tv, "14": tv, "15": tv, "16": tv, "3": variety, "4": anime }
+        categories: { "1": movie, "6": movie, "7": movie, "8": movie, "9": movie, "10": movie, "11": movie, "12": movie, "39": movie, "62": movie, "70": movie, "2": tv, "13": tv, "14": tv, "15": tv, "16": tv, "17": tv, "18": tv, "19": tv, "23": tv, "3": variety, "25": variety, "26": variety, "27": variety, "28": variety, "47": variety, "48": variety, "4": anime, "29": anime, "30": anime, "31": anime, "44": anime, "45": anime, "63": anime, "20": doc, "54": short, "64": short, "65": short, "66": short, "67": short, "68": short, "69": short }
       - key: wujin
         name: 无尽影视
         api: https://api.wujinapi.me/api.php/provide/vod/
         ua: okhttp/4.12.0
-        categories: { "1": movie, "6": movie, "7": movie, "8": movie, "9": movie, "10": movie, "11": movie, "12": movie, "2": tv, "13": tv, "14": tv, "15": tv, "16": tv, "3": variety, "4": anime }
+        categories: { "1": movie, "6": movie, "7": movie, "8": movie, "9": movie, "10": movie, "11": movie, "12": movie, "32": movie, "34": movie, "35": movie, "36": movie, "60": movie, "2": tv, "13": tv, "14": tv, "15": tv, "16": tv, "22": tv, "23": tv, "24": tv, "37": tv, "61": tv, "3": variety, "25": variety, "26": variety, "27": variety, "28": variety, "38": variety, "44": variety, "45": variety, "4": anime, "29": anime, "30": anime, "31": anime, "42": anime, "43": anime, "53": anime, "63": anime, "21": doc, "41": short, "54": short, "55": short, "56": short, "57": short, "58": short, "59": short, "62": short }
 
   # 相对路径基于「进程工作目录」，容器里 WORKDIR=/app，所以 ./data 就是挂载进来的 /app/data
   config-file: ./data/config.json

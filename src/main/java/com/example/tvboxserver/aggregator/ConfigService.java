@@ -48,7 +48,7 @@ public class ConfigService {
         crawl.syncCategories();
         Map<String, Object> site = new LinkedHashMap<>();
         site.put("key", "mikey");
-        site.put("name", "自建源");
+        site.put("name", "Mikey的资源库");
         site.put("type", 1);
         site.put("api", base() + "/api/cms/");
         site.put("searchable", 1);
@@ -137,15 +137,34 @@ public class ConfigService {
         return b;
     }
 
+    /** 库里暂时没数据时的兜底筛选项。 */
+    private static final List<String> DEFAULT_AREAS = List.of(
+        "大陆", "香港", "台湾", "美国", "韩国", "日本", "泰国", "英国", "法国"
+    );
+    private static final List<String> DEFAULT_YEARS = List.of(
+        "2026", "2025", "2024", "2023", "2022", "2021", "2020", "2019", "2018"
+    );
+
     private Map<String, Object> filters() {
         Map<String, Object> out = new LinkedHashMap<>();
         for (Map<String, Object> c : repo.categories()) {
             String key = String.valueOf(c.get("K"));
             List<Map<String, Object>> groups = new ArrayList<>();
+            // 库里还没有数据时给一份兜底值，保证每个分类都能看到筛选行
             List<String> areas = repo.distinctAreas(key);
-            if (!areas.isEmpty()) groups.add(group("area", "地区", areas));
+            if (areas.isEmpty()) {
+                areas = DEFAULT_AREAS;
+            }
+            if (!areas.isEmpty()) {
+                groups.add(group("area", "地区", areas));
+            }
             List<String> years = repo.distinctYears(key);
-            if (!years.isEmpty()) groups.add(group("year", "年代", years));
+            if (years.isEmpty()) {
+                years = DEFAULT_YEARS;
+            }
+            if (!years.isEmpty()) {
+                groups.add(group("year", "年代", years));
+            }
             groups.add(group("by", "排序", List.of("time", "old")));
             if (!groups.isEmpty()) out.put(key, groups);
         }
