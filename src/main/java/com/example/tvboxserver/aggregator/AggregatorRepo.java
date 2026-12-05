@@ -162,9 +162,11 @@ public class AggregatorRepo {
     }
 
     public List<Map<String, Object>> search(String keyword, int limit) {
+        // 名字完全命中 > 以关键字开头 > 其它包含关键字，同档按入库时间倒序
         return jdbc.queryForList(
-            "select sid, vid, name, pic, remarks, yr, area, typ from vod where name like ? order by upd desc limit ?",
-            "%" + keyword + "%", limit
+            "select sid, vid, name, pic, remarks, yr, area, typ from vod where name like ? " +
+                "order by case when name = ? then 0 when name like ? then 1 else 2 end, upd desc limit ?",
+            "%" + keyword + "%", keyword, keyword + "%", limit
         );
     }
 

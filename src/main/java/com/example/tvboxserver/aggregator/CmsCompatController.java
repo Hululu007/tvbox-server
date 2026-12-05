@@ -45,7 +45,9 @@ public class CmsCompatController {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "聚合层未启用（tvbox.aggregator.enabled）");
         }
         return switch (ac) {
-            case "list", "videolist" -> list(ac, t, pg, year, area, by);
+            // wd 优先：TVBox 系 App 的搜索有的走 ac=detail&wd=，有的走 ac=videolist&wd=，
+            // 以前这里只认 detail，videolist+wd 会被当成普通列表，结果就是「搜什么都是最新一页」
+            case "list", "videolist" -> notBlank(wd) ? detail(null, wd) : list(ac, t, pg, year, area, by);
             case "detail" -> detail(ids, wd);
             default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "不支持的 ac=" + ac);
         };

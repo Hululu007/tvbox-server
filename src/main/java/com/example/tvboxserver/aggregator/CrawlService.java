@@ -5,6 +5,10 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -19,10 +23,20 @@ public class CrawlService {
 
     private static final Logger log = LoggerFactory.getLogger(CrawlService.class);
 
+    /** 搜索时等源站的总预算：超过就先返回库里已有的结果，慢的那批稍后自己入库。 */
+    private static final long SEARCH_BUDGET_MS = 3_000L;
+
     private final AggregatorProperties props;
     private final AggregatorRepo repo;
     private final CmsClient client;
     private volatile boolean sourcesSaved = false;
+
+    /** 搜索专用线程池：多个源并发，谁慢谁超时，不再串行等三家。 */
+    private final ExecutorService searchPool = Executors.newFixedThreadPool(4, r -> {
+        Thread t = new Thread(r, "agg-search");
+        t.setDaemon(true);
+        return t;
+    });
 
     public CrawlService(AggregatorProperties props, AggregatorRepo repo, CmsClient client) {
         this.props = props;
@@ -109,17 +123,33 @@ public class CrawlService {
     }
 
     public void syncSearch(String keyword) {
+        List<CompletableFuture<Void>> futures = new ArrayList<>();
         for (AggregatorProperties.SourceDef s : props.sources()) {
             if (repo.isCooling(s.key())) continue;
-            try {
-                JsonNode root = client.getJson(s.api() + "?ac=detail&wd=" + enc(keyword), s.ua());
-                String cat = s.categories() == null || s.categories().isEmpty()
-                    ? "other"
-                    : s.categories().values().iterator().next();
-                saveList(s, root, cat);
-            } catch (Exception e) {
-                log.warn("搜索失败 {}: {}", s.key(), e.getMessage());
-            }
+            futures.add(CompletableFuture
+                .runAsync(() -> searchOne(s, keyword), searchPool)
+                .orTimeout(SEARCH_BUDGET_MS, TimeUnit.MILLISECONDS)
+                .exceptionally(e -> null));
+        }
+        if (futures.isEmpty()) return;
+        try {
+            CompletableFuture.allOf(futures.toArray(new CompletableFuture[0])).join();
+        } catch (Exception e) {
+            log.warn("并发搜索收尾异常: {}", e.getMessage());
+        }
+    }
+
+    private void searchOne(AggregatorProperties.SourceDef s, String keyword) {
+        try {
+            JsonNode root = client.getJson(s.api() + "?ac=detail&wd=" + enc(keyword), s.ua());
+            String cat = s.categories() == null || s.categories().isEmpty()
+                ? "other"
+                : s.categories().values().iterator().next();
+            saveList(s, root, cat);
+            repo.markOk(s.key());
+        } catch (Exception e) {
+            log.warn("搜索失败 {}: {}", s.key(), e.getMessage());
+            repo.markErr(s.key(), e.getMessage());
         }
     }
 
