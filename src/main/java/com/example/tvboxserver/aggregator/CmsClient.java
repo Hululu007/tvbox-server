@@ -26,6 +26,28 @@ public class CmsClient {
         this.mapper = mapper;
     }
 
+    /** M3：播放地址探活，返回毫秒；抛异常表示不可用。 */
+    public long probe(String url) throws Exception {
+        HttpRequest head = HttpRequest.newBuilder(URI.create(url))
+            .timeout(Duration.ofSeconds(6))
+            .method("HEAD", HttpRequest.BodyPublishers.noBody())
+            .build();
+        long started = System.currentTimeMillis();
+        HttpResponse<Void> response = http.send(head, HttpResponse.BodyHandlers.discarding());
+        int code = response.statusCode();
+        if (code >= 200 && code < 400) return System.currentTimeMillis() - started;
+        // 有的源站不支持 HEAD：退回 GET 只取 1 字节
+        HttpRequest get = HttpRequest.newBuilder(URI.create(url))
+            .timeout(Duration.ofSeconds(6))
+            .header("Range", "bytes=0-0")
+            .GET()
+            .build();
+        long started2 = System.currentTimeMillis();
+        HttpResponse<String> r2 = http.send(get, HttpResponse.BodyHandlers.ofString());
+        if (r2.statusCode() >= 200 && r2.statusCode() < 400) return System.currentTimeMillis() - started2;
+        throw new IllegalStateException("HTTP " + code + "/" + r2.statusCode());
+    }
+
     public JsonNode getJson(String url, String ua) throws Exception {
         HttpRequest request = HttpRequest.newBuilder(URI.create(url))
             .timeout(Duration.ofSeconds(12))

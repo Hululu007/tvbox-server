@@ -113,16 +113,21 @@ public class CmsCompatController {
                 String sid = colon > 0 ? id.substring(0, colon) : "";
                 String vid = colon > 0 ? id.substring(colon + 1) : id;
                 Map<String, Object> row = sid.isEmpty() ? null : repo.vod(sid, vid);
-                // 列表接口不带集数：第一次点开时懒加载一次详情（vod_play_from/url）
-                boolean noEpisodes = row != null && repo.episodes(sid, vid).isEmpty();
-                if (!sid.isEmpty() && (row == null || noEpisodes) && crawl.syncDetail(sid, vid)) {
+                // 列表接口不带集数：点开时按 TTL 判断是否懒加载一次详情（vod_play_from/url）
+                boolean stale = row != null && repo.needsDetail(sid, vid, props.detailTtlMinutes());
+                if (!sid.isEmpty() && (row == null || stale) && crawl.syncDetail(sid, vid)) {
                     row = repo.vod(sid, vid);
                 }
                 if (row != null) items.add(toItem(row));
             }
         } else if (notBlank(wd)) {
             crawl.syncSearch(wd);
-            for (Map<String, Object> r : repo.search(wd, 40)) items.add(toItem(r));
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            for (Map<String, Object> r : repo.search(wd, 40)) {
+                String key = (str(r.get("NAME")) + "|" + str(r.get("YR"))).toLowerCase().replace(" ", "");
+                if (!seen.add(key)) continue;   // 同名同年：跨源只保留一条
+                items.add(toItem(r));
+            }
         }
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("code", 1);
@@ -160,19 +165,43 @@ public class CmsCompatController {
         if (!eps.isEmpty()) {
             m.put("vod_content", str(r.get("CONTENT")));
             m.put("vod_actor", str(r.get("ACTOR")));
-            Map<String, StringBuilder> play = new LinkedHashMap<>();
+
+            // 按线路聚合，并用巡检测得的平均延迟排序：快的线路排前面（App 默认播第一条）
+            Map<String, List<Map<String, Object>>> byFlag = new LinkedHashMap<>();
             for (Map<String, Object> e : eps) {
-                String flag = str(e.get("FLAG"));
-                StringBuilder sb = play.computeIfAbsent(flag, k -> new StringBuilder());
-                if (sb.length() > 0) sb.append('#');
-                sb.append(str(e.get("NAME"))).append('$').append(str(e.get("URL")));
+                byFlag.computeIfAbsent(str(e.get("FLAG")), k -> new ArrayList<>()).add(e);
             }
-            m.put("vod_play_from", String.join("$$$", play.keySet()));
+            List<String> flags = new ArrayList<>(byFlag.keySet());
+            flags.sort((a, b) -> Integer.compare(avgLatency(byFlag.get(a)), avgLatency(byFlag.get(b))));
+
             List<String> blocks = new ArrayList<>();
-            for (StringBuilder sb : play.values()) blocks.add(sb.toString());
+            for (String flag : flags) {
+                StringBuilder sb = new StringBuilder();
+                for (Map<String, Object> e : byFlag.get(flag)) {
+                    if (sb.length() > 0) sb.append('#');
+                    sb.append(str(e.get("NAME"))).append('$').append(str(e.get("URL")));
+                }
+                blocks.add(sb.toString());
+            }
+            m.put("vod_play_from", String.join("$$$", flags));
             m.put("vod_play_url", String.join("$$$", blocks));
         }
         return m;
+    }
+
+    /** 线路平均延迟；没测过（-1/-2）排最后。 */
+    private static int avgLatency(List<Map<String, Object>> eps) {
+        int sum = 0;
+        int n = 0;
+        for (Map<String, Object> e : eps) {
+            Object latRaw = e.get("LAT");
+            int lat = latRaw == null ? -1 : ((Number) latRaw).intValue();
+            if (lat >= 0) {
+                sum += lat;
+                n++;
+            }
+        }
+        return n == 0 ? Integer.MAX_VALUE : sum / n;
     }
 
     private static String str(Object o) {

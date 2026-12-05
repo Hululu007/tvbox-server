@@ -115,9 +115,49 @@ public class AggregatorRepo {
         return rows.isEmpty() ? null : rows.get(0);
     }
 
+    /** M3：详情是否过期（没有集数，或抓取时间超过 TTL）。 */
+    public boolean needsDetail(String sid, String vid, long ttlMinutes) {
+        List<Map<String, Object>> rows = jdbc.queryForList(
+            "select fetched from vod where sid = ? and vid = ?", sid, vid
+        );
+        if (rows.isEmpty()) return true;
+        Object fetched = rows.get(0).get("FETCHED");
+        long at = fetched == null ? 0 : ((Number) fetched).longValue();
+        Long eps = jdbc.queryForObject(
+            "select count(*) from ep where sid = ? and vid = ?", Long.class, sid, vid
+        );
+        boolean stale = System.currentTimeMillis() - at > ttlMinutes * 60_000L;
+        return (eps == null || eps == 0) || stale;
+    }
+
+    /** M3：还没抓过集数的片子（按源站更新时间倒序），给预热队列用。 */
+    public List<Map<String, Object>> vodsWithoutEpisodes(int limit) {
+        return jdbc.queryForList(
+            "select v.sid, v.vid from vod v where not exists " +
+            "(select 1 from ep e where e.sid = v.sid and e.vid = v.vid) order by v.upd desc limit ?",
+            limit
+        );
+    }
+
+    /** 抽检用：随机取一些还没检查过的集。 */
+    public List<Map<String, Object>> sampleEpisodes(int limit) {
+        return jdbc.queryForList(
+            "select sid, vid, flag, idx, url from ep where ok is null or checked is null or checked = 0 " +
+            "order by rand() limit ?", limit
+        );
+    }
+
+    public void markEpisode(String sid, String vid, String flag, int idx, boolean ok, int latencyMs) {
+        jdbc.update(
+            "update ep set ok = ?, lat = ?, checked = ? where sid = ? and vid = ? and flag = ? and idx = ?",
+            ok, latencyMs, System.currentTimeMillis(), sid, vid, flag, idx
+        );
+    }
+
     public List<Map<String, Object>> episodes(String sid, String vid) {
         return jdbc.queryForList(
-            "select flag, idx, name, url from ep where sid = ? and vid = ? order by flag, idx", sid, vid
+            "select flag, idx, name, url, lat from ep where sid = ? and vid = ? and ok is not false " +
+            "order by flag, idx", sid, vid
         );
     }
 
