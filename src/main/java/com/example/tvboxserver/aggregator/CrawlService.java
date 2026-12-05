@@ -71,6 +71,7 @@ public class CrawlService {
         syncCategories();
         for (AggregatorProperties.SourceDef s : props.sources()) {
             if (s.categories() == null) continue;
+            if (repo.isCooling(s.key())) continue;
             for (Map.Entry<String, String> e : s.categories().entrySet()) {
                 if (!e.getValue().equals(cat)) continue;
                 try {
@@ -109,6 +110,7 @@ public class CrawlService {
 
     public void syncSearch(String keyword) {
         for (AggregatorProperties.SourceDef s : props.sources()) {
+            if (repo.isCooling(s.key())) continue;
             try {
                 JsonNode root = client.getJson(s.api() + "?ac=detail&wd=" + enc(keyword), s.ua());
                 String cat = s.categories() == null || s.categories().isEmpty()

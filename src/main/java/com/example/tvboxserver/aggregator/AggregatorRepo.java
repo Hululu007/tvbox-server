@@ -152,6 +152,26 @@ public class AggregatorRepo {
             trunc(err == null ? "" : err, 300), key);
     }
 
+    /**
+     * M2.1：源是否还在冷却期。
+     * 判定很保守：失败次数 >= 成功次数*3 + 5，且最近 30 分钟没有成功过 → 跳过它，
+     * 免得每次点分类都卡在一个挂掉的源上（bczy 那种）。
+     */
+    public boolean isCooling(String key) {
+        List<Map<String, Object>> rows = jdbc.queryForList(
+            "select coalesce(ok_cnt,0) ok, coalesce(err_cnt,0) err, last_ok from src where k = ?", key
+        );
+        if (rows.isEmpty()) return false;
+        Map<String, Object> r = rows.get(0);
+        long ok = ((Number) r.get("OK")).longValue();
+        long err = ((Number) r.get("ERR")).longValue();
+        Object lastOkRaw = r.get("LAST_OK");
+        long lastOk = lastOkRaw == null ? 0L : ((Number) lastOkRaw).longValue();
+        boolean tooManyErr = err >= ok * 3 + 5;
+        boolean staleOk = System.currentTimeMillis() - lastOk > 30L * 60 * 1000;
+        return tooManyErr && staleOk;
+    }
+
     public List<Map<String, Object>> sourceHealth() {
         return jdbc.queryForList(
             "select k, name, coalesce(ok_cnt,0) ok_cnt, coalesce(err_cnt,0) err_cnt, last_ok, last_err from src order by k"
