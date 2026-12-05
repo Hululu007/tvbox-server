@@ -27,6 +27,20 @@ if [ -z "$SECRET" ]; then
   exit 1
 fi
 
+# 防呆：APK 里的 versionCode/versionName 必须和命令行参数一致。
+# （踩过一次：build 失败但发布了旧的 app-debug.apk，结果 versionCode=11 的包其实还是 10/0.4.6）
+AAPT=$(ls "$HOME"/android-sdk/build-tools/*/aapt2 2>/dev/null | tail -1)
+if [ -n "${AAPT:-}" ] && [ -f "$APK" ]; then
+  BADGE=$("$AAPT" dump badging "$APK" 2>/dev/null | head -1)
+  REAL_CODE=$(printf '%s' "$BADGE" | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p")
+  REAL_NAME=$(printf '%s' "$BADGE" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p")
+  if [ -n "$REAL_CODE" ] && [ "$REAL_CODE" != "$CODE" ]; then
+    echo "版本号不一致：APK 内是 $REAL_CODE/$REAL_NAME，参数是 $CODE/$NAME。先确认 build 成功再发布。" >&2
+    exit 1
+  fi
+  echo "包内版本：$REAL_CODE / $REAL_NAME"
+fi
+
 echo "上传 $APK 到 $SERVER （versionCode=$CODE versionName=$NAME）"
 curl -fsS -X POST "$SERVER/api/admin/upload" \
   -H "X-Upload-Secret: $SECRET" \
