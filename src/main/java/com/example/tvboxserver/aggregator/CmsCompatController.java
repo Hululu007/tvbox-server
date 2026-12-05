@@ -51,6 +51,22 @@ public class CmsCompatController {
         };
     }
 
+    /** 热搜词：拿去当搜索页的「热搜」列表（库里最新的片名）。 */
+    @GetMapping("/hot")
+    public Map<String, Object> hot(@RequestParam(value = "n", defaultValue = "20") int n) {
+        List<String> words = new ArrayList<>();
+        try {
+            for (Map<String, Object> r : repo.page(null, 0, Math.min(Math.max(n, 1), 40), null)) {
+                String name = str(r.get("NAME"));
+                if (!name.isBlank() && !words.contains(name)) words.add(name);
+            }
+        } catch (Exception ignored) {
+        }
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("words", words);
+        return body;
+    }
+
     /** 源健康度（M2）：给运维/排查用。 */
     @GetMapping("/health")
     public Map<String, Object> health() {
