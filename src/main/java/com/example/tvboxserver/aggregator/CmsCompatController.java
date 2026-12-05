@@ -69,6 +69,14 @@ public class CmsCompatController {
         return body;
     }
 
+    /** 片名清单：App 拉下来自己算拼音首字母，输入 MHLS 就能补出「猫和老鼠」。 */
+    @GetMapping("/names")
+    public Map<String, Object> names(@RequestParam(value = "n", defaultValue = "6000") int n) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("names", repo.names(Math.min(Math.max(n, 1), 20000)));
+        return body;
+    }
+
     /** 源健康度（M2）：给运维/排查用。 */
     @GetMapping("/health")
     public Map<String, Object> health() {

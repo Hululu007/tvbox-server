@@ -161,6 +161,14 @@ public class AggregatorRepo {
         );
     }
 
+    /** 全部片名（去重，按最近入库排）：给 App 做拼音首字母索引 / 补全用。 */
+    public List<String> names(int limit) {
+        return jdbc.queryForList(
+            "select name from vod where name is not null and name <> '' group by name order by max(upd) desc limit ?",
+            String.class, limit
+        );
+    }
+
     public List<Map<String, Object>> search(String keyword, int limit) {
         // 名字完全命中 > 以关键字开头 > 其它包含关键字，同档按入库时间倒序
         return jdbc.queryForList(
