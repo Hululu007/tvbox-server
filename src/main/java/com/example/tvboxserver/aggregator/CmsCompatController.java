@@ -148,7 +148,10 @@ public class CmsCompatController {
                 if (row != null) items.add(toItem(row));
             }
         } else if (notBlank(wd)) {
-            crawl.syncSearch(wd);
+            // 库里已经有足够命中就直接返回（搜索要快）；命中太少才去源站抓一轮补齐
+            if (repo.search(wd, 8).size() < 8) {
+                crawl.syncSearch(wd);
+            }
             java.util.Set<String> seen = new java.util.HashSet<>();
             for (Map<String, Object> r : repo.search(wd, 40)) {
                 String key = (str(r.get("NAME")) + "|" + str(r.get("YR"))).toLowerCase().replace(" ", "");
