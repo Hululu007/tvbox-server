@@ -75,10 +75,33 @@ public class ConfigService {
             var root = mapper.readTree(java.nio.file.Files.readString(configFile));
             var sites = root.get("sites");
             if (sites == null || !sites.isArray()) return List.of();
-            return mapper.convertValue(sites, List.class);
+            List<Object> kept = new ArrayList<>();
+            for (var node : sites) {
+                if (!node.has("name")) continue;
+                String name = node.path("name").asString("");
+                String api = node.path("api").asString("");
+                String key = node.path("key").asString("");
+                if (isPanLike(name, api, key)) continue;
+                kept.add(mapper.convertValue(node, Map.class));
+            }
+            return kept;
         } catch (Exception e) {
             return List.of();
         }
+    }
+
+    /** 网盘/搜索/推送/解析这类站点不要进点播源。 */
+    private boolean isPanLike(String name, String api, String key) {
+        String hay = (name + "|" + api + "|" + key).toLowerCase();
+        String[] bad = {
+            "网盘", "云盘", "盘搜", "夸克", "磁力", "p2p", "搜索", "搜搜", "推送", "解析",
+            "mydrive", "seedhub", "ypanso", "bpanso", "kkss", "uuss", "pushguard", "sp360",
+            "xpath", "本地", "文件", "更新维护", "请勿相信", "————", "https://", "http://",
+        };
+        for (String b : bad) {
+            if (hay.contains(b)) return true;
+        }
+        return false;
     }
 
     private String base() {
