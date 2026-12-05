@@ -163,6 +163,16 @@ public class CmsCompatController {
         return body;
     }
 
+    /** 源 key -> 展示名（找不到就退回 key）。 */
+    private String sourceName(String sid) {
+        if (sid == null || sid.isBlank()) return "";
+        return props.sources().stream()
+            .filter(s -> s.key().equals(sid))
+            .map(AggregatorProperties.SourceDef::name)
+            .findFirst()
+            .orElse(sid);
+    }
+
     private List<Map<String, Object>> categories() {
         List<Map<String, Object>> out = new ArrayList<>();
         for (Map<String, Object> c : repo.categories()) {
@@ -187,6 +197,8 @@ public class CmsCompatController {
         m.put("vod_year", str(r.get("YR")));
         m.put("vod_area", str(r.get("AREA")));
         m.put("type_name", str(r.get("TYP")));
+        // 这条数据来自哪个源（非凡影视/百度影视/无尽影视）：App 用它当结果页的站点角标和筛选 chip
+        m.put("vod_src", sourceName(sid));
 
         List<Map<String, Object>> eps = repo.episodes(sid, vid);
         if (!eps.isEmpty()) {
